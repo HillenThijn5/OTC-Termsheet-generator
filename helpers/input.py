@@ -1,4 +1,4 @@
-# helpers/data_schema.py
+# helpers/input.py
 from copy import deepcopy
 from typing import List, Dict, Any
 from datetime import date
@@ -82,7 +82,6 @@ DEFAULT_DATA: Dict[str, Any] = {
     "spread"        :"",
     "offset_t": "5",
     "memory": "Yes",
-    'obs_shift'
     "floating_payment_period": "",  # choose whatever default you want
     "rate_determination": "",
     "obs_shift": "5",

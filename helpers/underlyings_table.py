@@ -40,8 +40,6 @@ def _infer_id_header(underlyings) -> str:
 
     for u in underlyings:
         v = (u.get("ticker") or "").strip().upper()
-
-        v = (u.get("ticker") or "").strip().upper()
         fund_type = (u.get("fund_type") or "").strip().upper()
 
         # normalize escaped tag variants

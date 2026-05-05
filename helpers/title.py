@@ -1,5 +1,3 @@
-import re
-
 # docgen/helpers/title.py
 import re
 

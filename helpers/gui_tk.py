@@ -1,5 +1,6 @@
 import os
 import re
+import sys
 import tempfile
 from pathlib import Path
 from datetime import date, datetime
@@ -18,7 +19,8 @@ from helpers.floating_leg_info import allowed_payment_periods
 from generate_ts import generate_doc
 from helpers.input import get_data
 from helpers.dataloader import build_payload
-from data.dropdown_sources import get_underlying_options
+from data.dropdown_sources import get_underlying_options, get_underlyings_by_label
+from data.sql import fetch_holidays_for_product
 
 from data.dropdown_static import (
     CURRENCIES,
@@ -199,9 +201,6 @@ def make_searchable_combobox(cb: ttk.Combobox, full_values):
 # -------------------------
 
 
-import sys
-from pathlib import Path
-
 BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 
 TEMPLATE_PATH_NON_COMPOUNDING = BASE_DIR / "templates_assets" / "ts_swap_template_v1.docx"
@@ -280,9 +279,9 @@ SECTIONS = [
         ["spread",                  "obs_shift"],
     ]),
     ("Product", [
-        ["memory",          "conditional_coupon"],
-        ["period",          "trigger_level"],
-        ["coupon_barrier",  "redemption_barrier"],
+        ["memory",              "trigger_level"],
+        ["period",              "coupon_barrier"],
+        ["conditional_coupon",  "redemption_barrier"],
     ]),
     ("Underlyings", [
         ["underlyings"],
@@ -337,6 +336,7 @@ class TermSheetGUI(tk.Tk):
         self._init_styles()
 
         self.vars = {key: tk.StringVar() for key, _ in FIELDS}
+        self._underlying_holidays: list[str] = []
 
         defaults = get_data()
         for key, _ in FIELDS:
@@ -348,9 +348,13 @@ class TermSheetGUI(tk.Tk):
             self.vars["strike_date"].set(_today_str())
         if not self.vars["offset_t"].get().strip():
             self.vars["offset_t"].set("5")
+        if not self.vars["trigger_level"].get().strip():
+            self.vars["trigger_level"].set("100")
 
         self._build()
-        for w in self._widgets.values(): isinstance(w, ttk.Combobox) and make_searchable_combobox(w, w["values"])
+        for w in self._widgets.values():
+            if isinstance(w, ttk.Combobox):
+                make_searchable_combobox(w, w["values"])
         # Lazy load underlyings (DB call happens HERE)
         u_cb = self._widgets.get("underlyings")
         if u_cb:
@@ -359,14 +363,15 @@ class TermSheetGUI(tk.Tk):
             make_searchable_combobox(u_cb, opts)
 
         self.vars["floating_rate"].trace_add("write", self._update_payment_periods)
-        self.vars["floating_rate"].trace_add("write", self._update_payment_periods)
         self.vars["floating_rate"].trace_add("write", self._update_obs_shift)
         self.vars["strike_date"].trace_add("write", self._recalc_dates)
         self.vars["offset_t"].trace_add("write", self._recalc_dates)
         self.vars["maturity"].trace_add("write", self._recalc_dates)
+        self.vars["underlyings"].trace_add("write", self._update_holidays)
 
         self._recalc_dates()
         self._update_obs_shift()
+
     def _init_styles(self):
         style = ttk.Style(self)
         style.configure("Primary.TButton", font=("Segoe UI", 11, "bold"), padding=(18, 10))
@@ -460,24 +465,43 @@ class TermSheetGUI(tk.Tk):
         if not strike:
             return
 
-        eff = compute_effective_date(strike, offset_bd=offset)
+        h = self._underlying_holidays
+        eff = compute_effective_date(strike, offset_bd=offset, holidays=h)
         self.vars["effective_date"].set(eff)
 
         if maturity:
-            self.vars["maturity_date"].set(compute_maturity_date(eff, maturity))
+            self.vars["maturity_date"].set(compute_maturity_date(eff, maturity, holidays=h))
+
+    def _update_holidays(self, *_):
+        label = self.vars["underlyings"].get().strip()
+        if not label:
+            self._underlying_holidays = []
+            self._recalc_dates()
+            return
+        try:
+            by_label = get_underlyings_by_label()
+            u = by_label.get(label)
+            if u is None:
+                self._underlying_holidays = []
+            elif u["kind"] == "FUND":
+                self._underlying_holidays = fetch_holidays_for_product(fund_id=u["id"])
+            elif u["kind"] == "BASKET":
+                self._underlying_holidays = fetch_holidays_for_product(basket_id=u["id"])
+            else:
+                self._underlying_holidays = []
+        except Exception:
+            self._underlying_holidays = []
+        self._recalc_dates()
 
 
     def on_report_bug(self):
-        import webbrowser
-        from urllib.parse import quote
-
         to = "j.brakel@vanlanschotkempen.com"
         subject = "Bug Report"
 
         body = (
             "Hi Jasper,\n\n"
             "I encountered a bug in the TS Swap Generator.\n\n"
-            "Please fix:"
+            "Please fix:\n\n"
             "Thanks!"
         )
 
@@ -492,6 +516,7 @@ class TermSheetGUI(tk.Tk):
         self.vars["trade_date"].set(_today_str())
         self.vars["strike_date"].set(_today_str())
         self.vars["offset_t"].set("5")
+        self.vars["trigger_level"].set("100%")
         self._recalc_dates()
         self.status.set("Reset to defaults.")
 
@@ -502,7 +527,7 @@ class TermSheetGUI(tk.Tk):
         if cb:
             cb.configure(values=periods)
             if self.vars["floating_payment_period"].get() not in periods:
-                self.vars["floating_payment_period"].set("")
+                self.vars["floating_payment_period"].set(periods[0] if len(periods) == 1 else "")
 
     def _update_obs_shift(self, *_):
         rate = (self.vars["floating_rate"].get() or "").upper()
@@ -526,7 +551,7 @@ class TermSheetGUI(tk.Tk):
         if missing:
             messagebox.showwarning(
                 "Missing required fields",
-                "G you forgot to fill in some fields:\n\n"
+                "Please fill in the following required fields:\n\n"
                 + "\n".join(f"• {m}" for m in missing)
             )
             return

@@ -1,6 +1,8 @@
 from data.dropdown_static import RATE_PAYMENT_PERIODS
 import pandas as pd
+from datetime import datetime
 from pandas.tseries.offsets import CustomBusinessDay
+from data.dates import bd_from_holidays
 
 
 def allowed_payment_periods(floating_rate: str) -> list[str]:
@@ -25,8 +27,6 @@ def build_rate_terms(data: dict) -> dict:
 
     return data
 
-
-from datetime import datetime
 
 MONTHS = [
     "January", "February", "March", "April", "May", "June",
@@ -94,8 +94,7 @@ def build_floating_leg_text(data: dict) -> dict:
         "%d %B %Y"
     )
 
-    holidays = data.get("holidays", [])
-    BD = CustomBusinessDay(holidays=holidays)
+    BD = bd_from_holidays(data.get("holidays"))
 
     start_bd = pd.Timestamp(calendar_start)
     start_bd = BD.rollforward(start_bd)

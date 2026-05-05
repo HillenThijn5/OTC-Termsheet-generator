@@ -1,13 +1,11 @@
 import re
 import pandas as pd
-from pandas.tseries.offsets import BDay
-from data.dropdown_static import COUPON_PERIODS
-
 from pandas.tseries.offsets import BDay, CustomBusinessDay
+from data.dropdown_static import COUPON_PERIODS
 
 _WEEKEND_BD = BDay()
 
-def _bd_from_holidays(holidays: list[str] | None):
+def bd_from_holidays(holidays: list[str] | None):
     """
     holidays: list of 'YYYY-MM-DD' strings (or None/empty).
     Returns a pandas business-day offset that skips weekends + these holidays.
@@ -15,6 +13,9 @@ def _bd_from_holidays(holidays: list[str] | None):
     if holidays:
         return CustomBusinessDay(holidays=pd.to_datetime(holidays))
     return _WEEKEND_BD
+
+# internal alias kept for backward compat
+_bd_from_holidays = bd_from_holidays
 
 
 def _mod_following(dt: pd.Timestamp, BD) -> pd.Timestamp:

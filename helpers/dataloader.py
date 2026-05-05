@@ -31,8 +31,9 @@ def build_payload(overrides: dict) -> dict:
     selected_label = (overrides.get("underlyings") or "").strip()
 
     data["underlyings"] = []
-    underlying_holidays = []  # <-- ALWAYS initialize so it exists
-    payment_holidays = None  # <-- weekend-only (matches GUI); keep as None for now
+    data["holidays"] = []
+    underlying_holidays = []
+    payment_holidays = None
 
 
     if selected_label:
@@ -96,24 +97,22 @@ def build_payload(overrides: dict) -> dict:
     # --- Recompute dates + observation schedule WITH holidays (holiday-aware)
     # (this overrides whatever get_data computed without holidays)
     try:
-        offset = int(overrides.get("offset_t"))
-    except ValueError:
+        offset = int(overrides.get("offset_t") or 5)
+    except (TypeError, ValueError):
         offset = 5
-    print("DEBUG offset used in payload =", offset)
 
-    payment_holidays = None
-    # payment/settlement calendar
+    payment_holidays = underlying_holidays
 
     data["effective_date"] = compute_effective_date(
         data.get("strike_date"),
         offset_bd=offset,
-        holidays=payment_holidays,  # <-- payment calendar (None = weekend-only)
+        holidays=payment_holidays,
     )
 
     data["maturity_date"] = compute_maturity_date(
         data.get("effective_date"),
         data.get("maturity"),
-        holidays=payment_holidays,  # <-- payment calendar
+        holidays=payment_holidays,
     )
 
     data["observation_dates"] = generate_observation_schedule(
@@ -121,8 +120,8 @@ def build_payload(overrides: dict) -> dict:
         maturity=data.get("maturity"),
         coupon_period=data.get("period"),
         payment_offset=offset,
-        holidays=underlying_holidays,  # <-- observation calendar
-        payment_holidays=payment_holidays  # <-- payment calendar
+        holidays=underlying_holidays,
+        payment_holidays=payment_holidays,
     )
 
     if data["observation_dates"]:
